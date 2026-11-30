@@ -973,6 +973,9 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
 
   Future<void> _exportLoansPDF(List<Map<String, dynamic>> loans) async {
     try {
+      debugPrint('=== Starting PDF Export ===');
+      debugPrint('Total loans: ${loans.length}');
+      
       final pdf = pw.Document();
       final fmt = NumberFormat('#,##0', 'en_US');
       final dateFormat = DateFormat('dd MMM yyyy');
@@ -982,6 +985,8 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
       final saccoName = SaccoService.current.saccoName.isNotEmpty 
           ? SaccoService.current.saccoName 
           : 'SACCO';
+      
+      debugPrint('SACCO Name: $saccoName');
 
       // Calculate totals
       double totalDisbursed = 0;
@@ -991,76 +996,87 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
       int ongoingCount = 0;
       int overdueCount = 0;
 
+      debugPrint('Calculating totals...');
       for (var loan in loans) {
-        final amount = ((loan['amount'] ?? loan['loanAmount'] ?? 0) as num).toDouble();
-        
-        // Use same priority as all other screens
-        double outstanding = ((loan['totalOutstanding'] ?? 0) as num).toDouble();
-        if (outstanding == 0) outstanding = ((loan['remainingBalance'] ?? 0) as num).toDouble();
-        if (outstanding == 0) outstanding = ((loan['principalOutstanding'] ?? 0) as num).toDouble();
-
-        totalDisbursed += amount;
-        totalOutstanding += outstanding;
-
-        if (outstanding <= 0) {
-          clearedCount++;
-        } else {
-          final disbursementDate = loan['disbursementDate'] ?? loan['disbursedAt'];
-          final duration = loan['duration'] ?? 12;
+        try {
+          final amount = ((loan['amount'] ?? loan['loanAmount'] ?? 0) as num).toDouble();
           
-          if (disbursementDate is Timestamp) {
-            final disbursed = disbursementDate.toDate();
-            final dueDate = DateTime(
-              disbursed.year,
-              disbursed.month + (duration as int),
-              disbursed.day,
-            );
-            if (DateTime.now().isAfter(dueDate)) {
-              overdueCount++;
+          // Use same priority as all other screens
+          double outstanding = ((loan['totalOutstanding'] ?? 0) as num).toDouble();
+          if (outstanding == 0) outstanding = ((loan['remainingBalance'] ?? 0) as num).toDouble();
+          if (outstanding == 0) outstanding = ((loan['principalOutstanding'] ?? 0) as num).toDouble();
+
+          totalDisbursed += amount;
+          totalOutstanding += outstanding;
+
+          if (outstanding <= 0) {
+            clearedCount++;
+          } else {
+            final disbursementDate = loan['disbursementDate'] ?? loan['disbursedAt'];
+            final duration = loan['duration'] ?? 12;
+            
+            if (disbursementDate != null && disbursementDate is Timestamp) {
+              final disbursed = disbursementDate.toDate();
+              final dueDate = DateTime(
+                disbursed.year,
+                disbursed.month + (duration as int),
+                disbursed.day,
+              );
+              if (DateTime.now().isAfter(dueDate)) {
+                overdueCount++;
+              } else {
+                ongoingCount++;
+              }
             } else {
               ongoingCount++;
             }
-          } else {
-            ongoingCount++;
           }
+        } catch (e) {
+          debugPrint('Error calculating loan totals: $e');
         }
       }
 
       totalRecovered = totalDisbursed - totalOutstanding;
+      
+      debugPrint('Totals calculated successfully');
+      debugPrint('Creating PDF pages...');
 
       pdf.addPage(
         pw.MultiPage(
           pageFormat: PdfPageFormat.a4,
           margin: const pw.EdgeInsets.all(40),
-          build: (context) => [
-            // Header
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  saccoName.toUpperCase(),
-                  style: pw.TextStyle(
-                    fontSize: 18,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
+          build: (context) {
+            debugPrint('Building PDF page content...');
+            try {
+              return [
+                // Header
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      saccoName.toUpperCase(),
+                      style: pw.TextStyle(
+                        fontSize: 18,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.SizedBox(height: 4),
+                    pw.Text(
+                      'LOAN PORTFOLIO REPORT',
+                      style: pw.TextStyle(
+                        fontSize: 14,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.SizedBox(height: 2),
+                    pw.Text(
+                      'Generated: ${dateFormat.format(now)}',
+                      style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+                    ),
+                    pw.Divider(thickness: 1.5),
+                    pw.SizedBox(height: 12),
+                  ],
                 ),
-                pw.SizedBox(height: 4),
-                pw.Text(
-                  'LOAN PORTFOLIO REPORT',
-                  style: pw.TextStyle(
-                    fontSize: 14,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.SizedBox(height: 2),
-                pw.Text(
-                  'Generated: ${dateFormat.format(now)}',
-                  style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
-                ),
-                pw.Divider(thickness: 1.5),
-                pw.SizedBox(height: 12),
-              ],
-            ),
 
             // Summary Section
             pw.Container(
@@ -1232,15 +1248,26 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                 ),
               ],
             ),
-          ],
+          ];
+        } catch (e, stackTrace) {
+          debugPrint('Error building PDF page: $e');
+          debugPrint('Stack trace: $stackTrace');
+          rethrow;
+        }
+      },
         ),
       );
+
+      debugPrint('PDF pages created successfully');
+      debugPrint('Showing PDF preview...');
 
       // Show PDF preview and print/save dialog
       await Printing.layoutPdf(
         onLayout: (format) async => pdf.save(),
         name: 'loan_portfolio_${DateFormat('yyyyMMdd_HHmmss').format(now)}.pdf',
       );
+
+      debugPrint('PDF export completed');
 
       if (!mounted) return;
       
@@ -1250,7 +1277,11 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
         message: 'Generated PDF for ${loans.length} loans',
         type: SweetAlertType.success,
       );
-    } catch (e) {
+    } catch (e, stackTrace) {
+      debugPrint('=== PDF Export Error ===');
+      debugPrint('Error: $e');
+      debugPrint('Stack trace: $stackTrace');
+      
       if (!mounted) return;
       
       SweetAlert.show(
