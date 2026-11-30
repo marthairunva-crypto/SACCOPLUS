@@ -1243,7 +1243,7 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                   style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
                 ),
                 pw.Text(
-                  'Page ${context.pageNumber} of ${context.pagesCount}',
+                  DateFormat('dd MMM yyyy HH:mm').format(now),
                   style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
                 ),
               ],
