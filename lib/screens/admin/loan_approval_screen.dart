@@ -3,12 +3,17 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:fl_chart/fl_chart.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import '../../core/theme.dart';
 import '../../core/constants.dart';
 import '../../core/firebase_service.dart';
 import '../../core/audit_service.dart';
+import '../../core/sacco_profile.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/professional_data_table.dart';
+import '../../widgets/sweet_alert.dart';
 import '../../utils/csv_export.dart';
 import '../../services/loan_math.dart';
 import 'loan_details_screen.dart';
@@ -871,12 +876,45 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
   }
 
   Future<void> _exportLoans() async {
+    // Show export options dialog
+    final exportType = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Export Loans', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.table_chart, color: Color(0xFF2E7D32)),
+              title: const Text('Export as CSV'),
+              subtitle: const Text('Excel-compatible spreadsheet'),
+              onTap: () => Navigator.pop(ctx, 'csv'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf, color: Color(0xFFD32F2F)),
+              title: const Text('Export as PDF'),
+              subtitle: const Text('Professional formatted document'),
+              onTap: () => Navigator.pop(ctx, 'pdf'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+
+    if (exportType == null) return;
+
     try {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Exporting loans...'),
-          duration: Duration(seconds: 2),
+        SnackBar(
+          content: Text('Preparing ${exportType.toUpperCase()} export...'),
+          duration: const Duration(seconds: 2),
         ),
       );
 
@@ -893,15 +931,18 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
         return;
       }
 
-      CsvExport.exportLoans(loans);
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Exported ${loans.length} loans successfully!'),
-          backgroundColor: AppTheme.success,
-        ),
-      );
+      if (exportType == 'csv') {
+        CsvExport.exportLoans(loans);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('✓ Exported ${loans.length} loans to CSV'),
+            backgroundColor: AppTheme.success,
+          ),
+        );
+      } else {
+        await _exportLoansPDF(loans);
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -911,6 +952,311 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
         ),
       );
     }
+  }
+
+  Future<void> _exportLoansPDF(List<Map<String, dynamic>> loans) async {
+    try {
+      final pdf = pw.Document();
+      final fmt = NumberFormat('#,##0', 'en_US');
+      final dateFormat = DateFormat('dd MMM yyyy');
+      final now = DateTime.now();
+
+      // Get SACCO profile
+      final saccoProfile = await SaccoProfile.fetchProfile();
+      final saccoName = saccoProfile['name'] ?? 'SACCO';
+
+      // Calculate totals
+      double totalDisbursed = 0;
+      double totalOutstanding = 0;
+      double totalRecovered = 0;
+      int clearedCount = 0;
+      int ongoingCount = 0;
+      int overdueCount = 0;
+
+      for (var loan in loans) {
+        final amount = ((loan['amount'] ?? loan['loanAmount'] ?? 0) as num).toDouble();
+        
+        // Use same priority as all other screens
+        double outstanding = ((loan['totalOutstanding'] ?? 0) as num).toDouble();
+        if (outstanding == 0) outstanding = ((loan['remainingBalance'] ?? 0) as num).toDouble();
+        if (outstanding == 0) outstanding = ((loan['principalOutstanding'] ?? 0) as num).toDouble();
+
+        totalDisbursed += amount;
+        totalOutstanding += outstanding;
+
+        if (outstanding <= 0) {
+          clearedCount++;
+        } else {
+          final disbursementDate = loan['disbursementDate'] ?? loan['disbursedAt'];
+          final duration = loan['duration'] ?? 12;
+          
+          if (disbursementDate is Timestamp) {
+            final disbursed = disbursementDate.toDate();
+            final dueDate = DateTime(
+              disbursed.year,
+              disbursed.month + (duration as int),
+              disbursed.day,
+            );
+            if (DateTime.now().isAfter(dueDate)) {
+              overdueCount++;
+            } else {
+              ongoingCount++;
+            }
+          } else {
+            ongoingCount++;
+          }
+        }
+      }
+
+      totalRecovered = totalDisbursed - totalOutstanding;
+
+      pdf.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(40),
+          build: (context) => [
+            // Header
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  saccoName.toUpperCase(),
+                  style: pw.TextStyle(
+                    fontSize: 18,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.SizedBox(height: 4),
+                pw.Text(
+                  'LOAN PORTFOLIO REPORT',
+                  style: pw.TextStyle(
+                    fontSize: 14,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.SizedBox(height: 2),
+                pw.Text(
+                  'Generated: ${dateFormat.format(now)}',
+                  style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+                ),
+                pw.Divider(thickness: 1.5),
+                pw.SizedBox(height: 12),
+              ],
+            ),
+
+            // Summary Section
+            pw.Container(
+              padding: const pw.EdgeInsets.all(12),
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: PdfColors.grey400),
+                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+              ),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    'PORTFOLIO SUMMARY',
+                    style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+                  ),
+                  pw.SizedBox(height: 8),
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Expanded(
+                        child: pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            _buildPDFSummaryRow('Total Loans:', '${loans.length}'),
+                            pw.SizedBox(height: 4),
+                            _buildPDFSummaryRow('Cleared:', '$clearedCount'),
+                            pw.SizedBox(height: 4),
+                            _buildPDFSummaryRow('Ongoing:', '$ongoingCount'),
+                            pw.SizedBox(height: 4),
+                            _buildPDFSummaryRow('Overdue:', '$overdueCount'),
+                          ],
+                        ),
+                      ),
+                      pw.Expanded(
+                        child: pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            _buildPDFSummaryRow('Total Disbursed:', 'UGX ${fmt.format(totalDisbursed.round())}'),
+                            pw.SizedBox(height: 4),
+                            _buildPDFSummaryRow('Outstanding:', 'UGX ${fmt.format(totalOutstanding.round())}'),
+                            pw.SizedBox(height: 4),
+                            _buildPDFSummaryRow('Recovered:', 'UGX ${fmt.format(totalRecovered.round())}'),
+                            pw.SizedBox(height: 4),
+                            _buildPDFSummaryRow(
+                              'Recovery Rate:',
+                              totalDisbursed > 0 
+                                ? '${((totalRecovered / totalDisbursed) * 100).toStringAsFixed(1)}%'
+                                : '0%',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+            pw.SizedBox(height: 16),
+
+            // Loans Table
+            pw.Text(
+              'LOAN DETAILS',
+              style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.SizedBox(height: 8),
+
+            pw.Table(
+              border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+              columnWidths: {
+                0: const pw.FlexColumnWidth(3),  // Member
+                1: const pw.FlexColumnWidth(2),  // Amount
+                2: const pw.FlexColumnWidth(2),  // Outstanding
+                3: const pw.FlexColumnWidth(2),  // Disbursed
+                4: const pw.FlexColumnWidth(2),  // Due Date
+                5: const pw.FlexColumnWidth(1.5), // Status
+              },
+              children: [
+                // Header row
+                pw.TableRow(
+                  decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+                  children: [
+                    _buildPDFTableHeader('Member Name'),
+                    _buildPDFTableHeader('Amount'),
+                    _buildPDFTableHeader('Outstanding'),
+                    _buildPDFTableHeader('Disbursed'),
+                    _buildPDFTableHeader('Due Date'),
+                    _buildPDFTableHeader('Status'),
+                  ],
+                ),
+                // Data rows
+                ...loans.map((loan) {
+                  final memberName = loan['memberName'] ?? 'N/A';
+                  final amount = ((loan['amount'] ?? loan['loanAmount'] ?? 0) as num).toDouble();
+                  
+                  // Use same priority as all other screens
+                  double outstanding = ((loan['totalOutstanding'] ?? 0) as num).toDouble();
+                  if (outstanding == 0) outstanding = ((loan['remainingBalance'] ?? 0) as num).toDouble();
+                  if (outstanding == 0) outstanding = ((loan['principalOutstanding'] ?? 0) as num).toDouble();
+
+                  final disbursementDate = loan['disbursementDate'] ?? loan['disbursedAt'];
+                  final duration = loan['duration'] ?? 12;
+
+                  String disbursedStr = '-';
+                  String dueDateStr = '-';
+                  String status = 'Ongoing';
+
+                  if (outstanding <= 0) {
+                    status = 'Cleared';
+                  } else if (disbursementDate is Timestamp) {
+                    final disbursed = disbursementDate.toDate();
+                    disbursedStr = dateFormat.format(disbursed);
+                    
+                    final dueDate = DateTime(
+                      disbursed.year,
+                      disbursed.month + (duration as int),
+                      disbursed.day,
+                    );
+                    dueDateStr = dateFormat.format(dueDate);
+                    
+                    if (DateTime.now().isAfter(dueDate)) {
+                      final daysOverdue = DateTime.now().difference(dueDate).inDays;
+                      status = 'Overdue (+$daysOverdue d)';
+                    }
+                  }
+
+                  return pw.TableRow(
+                    children: [
+                      _buildPDFTableCell(memberName),
+                      _buildPDFTableCell(fmt.format(amount.round())),
+                      _buildPDFTableCell(fmt.format(outstanding.round())),
+                      _buildPDFTableCell(disbursedStr),
+                      _buildPDFTableCell(dueDateStr),
+                      _buildPDFTableCell(status),
+                    ],
+                  );
+                }).toList(),
+              ],
+            ),
+
+            pw.SizedBox(height: 20),
+
+            // Footer
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  'Report generated by $saccoName',
+                  style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+                ),
+                pw.Text(
+                  'Page ${context.pageNumber} of ${context.pagesCount}',
+                  style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      // Show PDF preview and print/save dialog
+      await Printing.layoutPdf(
+        onLayout: (format) async => pdf.save(),
+        name: 'loan_portfolio_${DateFormat('yyyyMMdd_HHmmss').format(now)}.pdf',
+      );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✓ Generated PDF for ${loans.length} loans'),
+          backgroundColor: AppTheme.success,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('PDF generation failed: $e'),
+          backgroundColor: AppTheme.error,
+        ),
+      );
+    }
+  }
+
+  pw.Widget _buildPDFSummaryRow(String label, String value) {
+    return pw.Row(
+      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+      children: [
+        pw.Text(label, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+        pw.Text(value, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+      ],
+    );
+  }
+
+  pw.Widget _buildPDFTableHeader(String text) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(4),
+      child: pw.Text(
+        text,
+        style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+        textAlign: pw.TextAlign.left,
+      ),
+    );
+  }
+
+  pw.Widget _buildPDFTableCell(String text) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(4),
+      child: pw.Text(
+        text,
+        style: const pw.TextStyle(fontSize: 8),
+        textAlign: pw.TextAlign.left,
+      ),
+    );
   }
 
   void _doUpdate(String loanId, String status, {String? note}) async {
