@@ -1103,12 +1103,11 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                 inside: pw.BorderSide(color: PdfColors.grey300, width: 0.5),
               ),
               columnWidths: {
-                0: const pw.FlexColumnWidth(2.5),  // Member
-                1: const pw.FlexColumnWidth(1.5),  // Amount
-                2: const pw.FlexColumnWidth(1.5),  // Outstanding
-                3: const pw.FlexColumnWidth(1.5),  // Disbursed
-                4: const pw.FlexColumnWidth(1.5),  // Due Date
-                5: const pw.FlexColumnWidth(1.8), // Status
+                0: const pw.FlexColumnWidth(3),    // Member
+                1: const pw.FlexColumnWidth(2),    // Amount
+                2: const pw.FlexColumnWidth(2),    // Outstanding
+                3: const pw.FlexColumnWidth(2),    // Disbursed
+                4: const pw.FlexColumnWidth(2),    // Due Date
               },
               children: [
                 // Header row with dark background
@@ -1120,7 +1119,6 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                     _buildPDFTableHeader('Outstanding'),
                     _buildPDFTableHeader('Disbursed'),
                     _buildPDFTableHeader('Due Date'),
-                    _buildPDFTableHeader('Status'),
                   ],
                 ),
                 // Data rows with alternating colors
@@ -1139,29 +1137,21 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                     if (outstanding == 0) outstanding = ((loan['principalOutstanding'] ?? 0) as num).toDouble();
 
                     final disbursementDate = loan['disbursementDate'] ?? loan['disbursedAt'];
-                    final duration = (loan['duration'] ?? 12) as int;
 
                     String disbursedStr = '-';
                     String dueDateStr = '-';
-                    String status = 'Ongoing';
 
-                    if (outstanding <= 0) {
-                      status = 'Cleared';
-                    } else if (disbursementDate != null && disbursementDate is Timestamp) {
+                    if (disbursementDate != null && disbursementDate is Timestamp) {
                       final disbursed = disbursementDate.toDate();
                       disbursedStr = dateFormat.format(disbursed);
                       
+                      final duration = (loan['duration'] ?? 12) as int;
                       final dueDate = DateTime(
                         disbursed.year,
                         disbursed.month + duration,
                         disbursed.day,
                       );
                       dueDateStr = dateFormat.format(dueDate);
-                      
-                      if (DateTime.now().isAfter(dueDate)) {
-                        final daysOverdue = DateTime.now().difference(dueDate).inDays;
-                        status = 'Overdue (+$daysOverdue d)';
-                      }
                     }
 
                     return pw.TableRow(
@@ -1174,7 +1164,6 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                         _buildPDFTableCell(fmt.format(outstanding.round())),
                         _buildPDFTableCell(disbursedStr),
                         _buildPDFTableCell(dueDateStr),
-                        _buildPDFTableCell(status),
                       ],
                     );
                   } catch (e) {
@@ -1186,7 +1175,6 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                       ),
                       children: [
                         _buildPDFTableCell('Error'),
-                        _buildPDFTableCell('-'),
                         _buildPDFTableCell('-'),
                         _buildPDFTableCell('-'),
                         _buildPDFTableCell('-'),
