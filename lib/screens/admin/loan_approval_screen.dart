@@ -786,19 +786,21 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
       });
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Loan marked as fully paid for $farmerName'),
-          backgroundColor: AppTheme.success,
-        ),
+      
+      SweetAlert.show(
+        context: context,
+        title: 'Success',
+        message: 'Loan marked as fully paid for $farmerName',
+        type: SweetAlertType.success,
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error: ${e.toString()}'),
-          backgroundColor: AppTheme.error,
-        ),
+      
+      SweetAlert.show(
+        context: context,
+        title: 'Error',
+        message: e.toString(),
+        type: SweetAlertType.error,
       );
     }
   }
@@ -829,10 +831,27 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
       if (confirmed != true) return;
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Recalculating all loans...'),
-          duration: Duration(seconds: 30),
+      
+      // Show progress indicator
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => Center(
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                Text('Recalculating all loans...', style: GoogleFonts.inter()),
+              ],
+            ),
+          ),
         ),
       );
 
@@ -855,22 +874,23 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
       }
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).clearSnackBars();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Successfully recalculated $updated loans!'),
-          backgroundColor: AppTheme.success,
-          duration: const Duration(seconds: 3),
-        ),
+      Navigator.of(context, rootNavigator: true).pop(); // Close progress dialog
+      
+      SweetAlert.show(
+        context: context,
+        title: 'Success',
+        message: 'Successfully recalculated $updated loans!',
+        type: SweetAlertType.success,
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).clearSnackBars();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Recalculation failed: ${e.toString()}'),
-          backgroundColor: AppTheme.error,
-        ),
+      Navigator.of(context, rootNavigator: true).pop(); // Close progress dialog
+      
+      SweetAlert.show(
+        context: context,
+        title: 'Error',
+        message: 'Recalculation failed: ${e.toString()}',
+        type: SweetAlertType.error,
       );
     }
   }
@@ -911,22 +931,17 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
 
     try {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Preparing ${exportType.toUpperCase()} export...'),
-          duration: const Duration(seconds: 2),
-        ),
-      );
 
       final loans = await FirebaseService.getAllLoansOnce();
 
       if (loans.isEmpty) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No loans to export'),
-            backgroundColor: Colors.orange,
-          ),
+        
+        SweetAlert.show(
+          context: context,
+          title: 'No Data',
+          message: 'No loans to export',
+          type: SweetAlertType.warning,
         );
         return;
       }
@@ -934,22 +949,24 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
       if (exportType == 'csv') {
         CsvExport.exportLoans(loans);
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('✓ Exported ${loans.length} loans to CSV'),
-            backgroundColor: AppTheme.success,
-          ),
+        
+        SweetAlert.show(
+          context: context,
+          title: 'Success',
+          message: 'Exported ${loans.length} loans to CSV',
+          type: SweetAlertType.success,
         );
       } else {
         await _exportLoansPDF(loans);
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Export failed: ${e.toString()}'),
-          backgroundColor: AppTheme.error,
-        ),
+      
+      SweetAlert.show(
+        context: context,
+        title: 'Error',
+        message: 'Export failed: ${e.toString()}',
+        type: SweetAlertType.error,
       );
     }
   }
@@ -1209,19 +1226,21 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
       );
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('✓ Generated PDF for ${loans.length} loans'),
-          backgroundColor: AppTheme.success,
-        ),
+      
+      SweetAlert.show(
+        context: context,
+        title: 'Success',
+        message: 'Generated PDF for ${loans.length} loans',
+        type: SweetAlertType.success,
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('PDF generation failed: $e'),
-          backgroundColor: AppTheme.error,
-        ),
+      
+      SweetAlert.show(
+        context: context,
+        title: 'Error',
+        message: 'PDF generation failed: $e',
+        type: SweetAlertType.error,
       );
     }
   }
@@ -1269,11 +1288,15 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
       meta: note != null ? {'note': note} : null,
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('Loan ${status.toLowerCase()} successfully.'),
-      backgroundColor:
-          status == AppConstants.statusApproved ? AppTheme.success : AppTheme.error,
-    ));
+    
+    SweetAlert.show(
+      context: context,
+      title: 'Success',
+      message: 'Loan ${status.toLowerCase()} successfully',
+      type: status == AppConstants.statusApproved 
+          ? SweetAlertType.success 
+          : SweetAlertType.warning,
+    );
   }
 
   void _showRejectDialog(String loanId) {
@@ -1390,11 +1413,11 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
           .delete();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('✅ Loan deleted for $memberName'),
-            backgroundColor: Colors.green,
-          ),
+        SweetAlert.show(
+          context: context,
+          title: 'Success',
+          message: 'Loan deleted for $memberName',
+          type: SweetAlertType.success,
         );
       }
 
@@ -1405,11 +1428,11 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ Error deleting loan: $e'),
-            backgroundColor: Colors.red,
-          ),
+        SweetAlert.show(
+          context: context,
+          title: 'Error',
+          message: 'Error deleting loan: $e',
+          type: SweetAlertType.error,
         );
       }
     }
