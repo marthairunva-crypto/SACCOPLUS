@@ -10,7 +10,7 @@ import '../../core/theme.dart';
 import '../../core/constants.dart';
 import '../../core/firebase_service.dart';
 import '../../core/audit_service.dart';
-import '../../core/sacco_profile.dart';
+import '../../core/sacco_service.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/professional_data_table.dart';
 import '../../widgets/sweet_alert.dart';
@@ -961,9 +961,8 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
       final dateFormat = DateFormat('dd MMM yyyy');
       final now = DateTime.now();
 
-      // Get SACCO profile
-      final saccoProfile = await SaccoProfile.fetchProfile();
-      final saccoName = saccoProfile['name'] ?? 'SACCO';
+      // Get SACCO name from service
+      final saccoName = SaccoService.current.saccoName;
 
       // Calculate totals
       double totalDisbursed = 0;
