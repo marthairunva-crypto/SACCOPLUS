@@ -1107,7 +1107,6 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                 1: const pw.FlexColumnWidth(2),    // Amount
                 2: const pw.FlexColumnWidth(2),    // Outstanding
                 3: const pw.FlexColumnWidth(2),    // Disbursed
-                4: const pw.FlexColumnWidth(2),    // Due Date
               },
               children: [
                 // Header row with dark background
@@ -1118,7 +1117,6 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                     _buildPDFTableHeader('Amount'),
                     _buildPDFTableHeader('Outstanding'),
                     _buildPDFTableHeader('Disbursed'),
-                    _buildPDFTableHeader('Due Date'),
                   ],
                 ),
                 // Data rows with alternating colors
@@ -1139,19 +1137,10 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                     final disbursementDate = loan['disbursementDate'] ?? loan['disbursedAt'];
 
                     String disbursedStr = '-';
-                    String dueDateStr = '-';
 
                     if (disbursementDate != null && disbursementDate is Timestamp) {
                       final disbursed = disbursementDate.toDate();
                       disbursedStr = dateFormat.format(disbursed);
-                      
-                      final duration = (loan['duration'] ?? 12) as int;
-                      final dueDate = DateTime(
-                        disbursed.year,
-                        disbursed.month + duration,
-                        disbursed.day,
-                      );
-                      dueDateStr = dateFormat.format(dueDate);
                     }
 
                     return pw.TableRow(
@@ -1163,7 +1152,6 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                         _buildPDFTableCell(fmt.format(amount.round())),
                         _buildPDFTableCell(fmt.format(outstanding.round())),
                         _buildPDFTableCell(disbursedStr),
-                        _buildPDFTableCell(dueDateStr),
                       ],
                     );
                   } catch (e) {
@@ -1175,7 +1163,6 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                       ),
                       children: [
                         _buildPDFTableCell('Error'),
-                        _buildPDFTableCell('-'),
                         _buildPDFTableCell('-'),
                         _buildPDFTableCell('-'),
                         _buildPDFTableCell('-'),
