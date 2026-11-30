@@ -1050,114 +1050,125 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
             try {
               return [
                 // Header
-                pw.Column(
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text(
-                      saccoName.toUpperCase(),
-                      style: pw.TextStyle(
-                        fontSize: 18,
-                        fontWeight: pw.FontWeight.bold,
-                      ),
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(
+                          saccoName.toUpperCase(),
+                          style: pw.TextStyle(
+                            fontSize: 20,
+                            fontWeight: pw.FontWeight.bold,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        pw.SizedBox(height: 4),
+                        pw.Text(
+                          'LOAN PORTFOLIO REPORT',
+                          style: const pw.TextStyle(
+                            fontSize: 10,
+                            color: PdfColors.grey700,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ],
                     ),
-                    pw.SizedBox(height: 4),
-                    pw.Text(
-                      'LOAN PORTFOLIO REPORT',
-                      style: pw.TextStyle(
-                        fontSize: 14,
-                        fontWeight: pw.FontWeight.bold,
-                      ),
-                    ),
-                    pw.SizedBox(height: 2),
                     pw.Text(
                       'Generated: ${dateFormat.format(now)}',
-                      style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+                      style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
                     ),
-                    pw.Divider(thickness: 1.5),
-                    pw.SizedBox(height: 12),
+                  ],
+                ),
+                pw.SizedBox(height: 8),
+                pw.Divider(color: PdfColors.grey800, thickness: 2),
+                pw.SizedBox(height: 20),
+
+                // Portfolio Summary - Bank Statement Style (No Box)
+                pw.Text(
+                  'PORTFOLIO SUMMARY',
+                  style: pw.TextStyle(
+                    fontSize: 11,
+                    fontWeight: pw.FontWeight.bold,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                pw.SizedBox(height: 12),
+                
+                // Summary in clean grid format
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Expanded(
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          _buildPDFSummaryRow('Total Loans', '${loans.length}'),
+                          pw.SizedBox(height: 10),
+                          _buildPDFSummaryRow('Cleared', '$clearedCount'),
+                          pw.SizedBox(height: 10),
+                          _buildPDFSummaryRow('Ongoing', '$ongoingCount'),
+                          pw.SizedBox(height: 10),
+                          _buildPDFSummaryRow('Overdue', '$overdueCount'),
+                        ],
+                      ),
+                    ),
+                    pw.SizedBox(width: 40),
+                    pw.Expanded(
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          _buildPDFSummaryRow('Total Disbursed', 'UGX ${fmt.format(totalDisbursed.round())}'),
+                          pw.SizedBox(height: 10),
+                          _buildPDFSummaryRow('Outstanding', 'UGX ${fmt.format(totalOutstanding.round())}'),
+                          pw.SizedBox(height: 10),
+                          _buildPDFSummaryRow('Recovered', 'UGX ${fmt.format(totalRecovered.round())}'),
+                          pw.SizedBox(height: 10),
+                          _buildPDFSummaryRow(
+                            'Recovery Rate',
+                            totalDisbursed > 0 
+                              ? '${((totalRecovered / totalDisbursed) * 100).toStringAsFixed(1)}%'
+                              : '0%',
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
 
-            // Summary Section
-            pw.Container(
-              padding: const pw.EdgeInsets.all(12),
-              decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: PdfColors.grey400),
-                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
-              ),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    'PORTFOLIO SUMMARY',
-                    style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
-                  ),
-                  pw.SizedBox(height: 8),
-                  pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                    children: [
-                      pw.Expanded(
-                        child: pw.Column(
-                          crossAxisAlignment: pw.CrossAxisAlignment.start,
-                          children: [
-                            _buildPDFSummaryRow('Total Loans:', '${loans.length}'),
-                            pw.SizedBox(height: 4),
-                            _buildPDFSummaryRow('Cleared:', '$clearedCount'),
-                            pw.SizedBox(height: 4),
-                            _buildPDFSummaryRow('Ongoing:', '$ongoingCount'),
-                            pw.SizedBox(height: 4),
-                            _buildPDFSummaryRow('Overdue:', '$overdueCount'),
-                          ],
-                        ),
-                      ),
-                      pw.Expanded(
-                        child: pw.Column(
-                          crossAxisAlignment: pw.CrossAxisAlignment.start,
-                          children: [
-                            _buildPDFSummaryRow('Total Disbursed:', 'UGX ${fmt.format(totalDisbursed.round())}'),
-                            pw.SizedBox(height: 4),
-                            _buildPDFSummaryRow('Outstanding:', 'UGX ${fmt.format(totalOutstanding.round())}'),
-                            pw.SizedBox(height: 4),
-                            _buildPDFSummaryRow('Recovered:', 'UGX ${fmt.format(totalRecovered.round())}'),
-                            pw.SizedBox(height: 4),
-                            _buildPDFSummaryRow(
-                              'Recovery Rate:',
-                              totalDisbursed > 0 
-                                ? '${((totalRecovered / totalDisbursed) * 100).toStringAsFixed(1)}%'
-                                : '0%',
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            pw.SizedBox(height: 16),
+                pw.SizedBox(height: 25),
 
             // Loans Table
             pw.Text(
               'LOAN DETAILS',
-              style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+              style: pw.TextStyle(
+                fontSize: 11,
+                fontWeight: pw.FontWeight.bold,
+                letterSpacing: 0.5,
+              ),
             ),
-            pw.SizedBox(height: 8),
+            pw.SizedBox(height: 10),
 
             pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+              border: pw.TableBorder.symmetric(
+                outside: pw.BorderSide(color: PdfColors.grey800, width: 1),
+                inside: pw.BorderSide(color: PdfColors.grey300, width: 0.5),
+              ),
               columnWidths: {
-                0: const pw.FlexColumnWidth(3),  // Member
-                1: const pw.FlexColumnWidth(2),  // Amount
-                2: const pw.FlexColumnWidth(2),  // Outstanding
-                3: const pw.FlexColumnWidth(2),  // Disbursed
-                4: const pw.FlexColumnWidth(2),  // Due Date
-                5: const pw.FlexColumnWidth(1.5), // Status
+                0: const pw.FlexColumnWidth(2.5),  // Member
+                1: const pw.FlexColumnWidth(1.5),  // Amount
+                2: const pw.FlexColumnWidth(1.5),  // Outstanding
+                3: const pw.FlexColumnWidth(1.5),  // Disbursed
+                4: const pw.FlexColumnWidth(1.5),  // Due Date
+                5: const pw.FlexColumnWidth(1.8), // Status
               },
               children: [
-                // Header row
+                // Header row with dark background
                 pw.TableRow(
-                  decoration: const pw.BoxDecoration(color: PdfColors.grey300),
+                  decoration: const pw.BoxDecoration(color: PdfColors.grey800),
                   children: [
                     _buildPDFTableHeader('Member Name'),
                     _buildPDFTableHeader('Amount'),
@@ -1167,8 +1178,12 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                     _buildPDFTableHeader('Status'),
                   ],
                 ),
-                // Data rows
-                ...loans.map((loan) {
+                // Data rows with alternating colors
+                ...loans.asMap().entries.map((entry) {
+                  final index = entry.key;
+                  final loan = entry.value;
+                  final isEvenRow = index % 2 == 0;
+                  
                   try {
                     final memberName = loan['memberName']?.toString() ?? 'N/A';
                     final amount = ((loan['amount'] ?? loan['loanAmount'] ?? 0) as num).toDouble();
@@ -1205,6 +1220,9 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                     }
 
                     return pw.TableRow(
+                      decoration: pw.BoxDecoration(
+                        color: isEvenRow ? PdfColors.grey100 : PdfColors.white,
+                      ),
                       children: [
                         _buildPDFTableCell(memberName),
                         _buildPDFTableCell(fmt.format(amount.round())),
@@ -1218,6 +1236,9 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                     // Skip problematic loans
                     debugPrint('Error processing loan for PDF: $e');
                     return pw.TableRow(
+                      decoration: pw.BoxDecoration(
+                        color: isEvenRow ? PdfColors.grey100 : PdfColors.white,
+                      ),
                       children: [
                         _buildPDFTableCell('Error'),
                         _buildPDFTableCell('-'),
@@ -1232,19 +1253,21 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
               ],
             ),
 
-            pw.SizedBox(height: 20),
+            pw.SizedBox(height: 30),
 
-            // Footer
+            // Bank-style Footer
+            pw.Divider(color: PdfColors.grey400, thickness: 0.5),
+            pw.SizedBox(height: 8),
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
                 pw.Text(
-                  'Report generated by $saccoName',
-                  style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+                  'This is a system-generated report from $saccoName',
+                  style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
                 ),
                 pw.Text(
                   DateFormat('dd MMM yyyy HH:mm').format(now),
-                  style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+                  style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
                 ),
               ],
             ),
@@ -1294,21 +1317,32 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
   }
 
   pw.Widget _buildPDFSummaryRow(String label, String value) {
-    return pw.Row(
-      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-        pw.Text(label, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
-        pw.Text(value, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+        pw.Text(
+          label,
+          style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+        ),
+        pw.SizedBox(height: 2),
+        pw.Text(
+          value,
+          style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+        ),
       ],
     );
   }
 
   pw.Widget _buildPDFTableHeader(String text) {
     return pw.Padding(
-      padding: const pw.EdgeInsets.all(4),
+      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 8),
       child: pw.Text(
         text,
-        style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+        style: pw.TextStyle(
+          fontSize: 8,
+          fontWeight: pw.FontWeight.bold,
+          color: PdfColors.white,
+        ),
         textAlign: pw.TextAlign.left,
       ),
     );
@@ -1316,7 +1350,7 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
 
   pw.Widget _buildPDFTableCell(String text) {
     return pw.Padding(
-      padding: const pw.EdgeInsets.all(4),
+      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       child: pw.Text(
         text,
         style: const pw.TextStyle(fontSize: 8),
