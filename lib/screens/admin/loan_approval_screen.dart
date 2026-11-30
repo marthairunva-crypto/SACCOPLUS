@@ -978,8 +978,10 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
       final dateFormat = DateFormat('dd MMM yyyy');
       final now = DateTime.now();
 
-      // Get SACCO name from service
-      final saccoName = SaccoService.current.saccoName;
+      // Get SACCO name from service with fallback
+      final saccoName = SaccoService.current.saccoName.isNotEmpty 
+          ? SaccoService.current.saccoName 
+          : 'SACCO';
 
       // Calculate totals
       double totalDisbursed = 0;
@@ -1151,50 +1153,65 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                 ),
                 // Data rows
                 ...loans.map((loan) {
-                  final memberName = loan['memberName'] ?? 'N/A';
-                  final amount = ((loan['amount'] ?? loan['loanAmount'] ?? 0) as num).toDouble();
-                  
-                  // Use same priority as all other screens
-                  double outstanding = ((loan['totalOutstanding'] ?? 0) as num).toDouble();
-                  if (outstanding == 0) outstanding = ((loan['remainingBalance'] ?? 0) as num).toDouble();
-                  if (outstanding == 0) outstanding = ((loan['principalOutstanding'] ?? 0) as num).toDouble();
-
-                  final disbursementDate = loan['disbursementDate'] ?? loan['disbursedAt'];
-                  final duration = loan['duration'] ?? 12;
-
-                  String disbursedStr = '-';
-                  String dueDateStr = '-';
-                  String status = 'Ongoing';
-
-                  if (outstanding <= 0) {
-                    status = 'Cleared';
-                  } else if (disbursementDate is Timestamp) {
-                    final disbursed = disbursementDate.toDate();
-                    disbursedStr = dateFormat.format(disbursed);
+                  try {
+                    final memberName = loan['memberName']?.toString() ?? 'N/A';
+                    final amount = ((loan['amount'] ?? loan['loanAmount'] ?? 0) as num).toDouble();
                     
-                    final dueDate = DateTime(
-                      disbursed.year,
-                      disbursed.month + (duration as int),
-                      disbursed.day,
-                    );
-                    dueDateStr = dateFormat.format(dueDate);
-                    
-                    if (DateTime.now().isAfter(dueDate)) {
-                      final daysOverdue = DateTime.now().difference(dueDate).inDays;
-                      status = 'Overdue (+$daysOverdue d)';
+                    // Use same priority as all other screens
+                    double outstanding = ((loan['totalOutstanding'] ?? 0) as num).toDouble();
+                    if (outstanding == 0) outstanding = ((loan['remainingBalance'] ?? 0) as num).toDouble();
+                    if (outstanding == 0) outstanding = ((loan['principalOutstanding'] ?? 0) as num).toDouble();
+
+                    final disbursementDate = loan['disbursementDate'] ?? loan['disbursedAt'];
+                    final duration = (loan['duration'] ?? 12) as int;
+
+                    String disbursedStr = '-';
+                    String dueDateStr = '-';
+                    String status = 'Ongoing';
+
+                    if (outstanding <= 0) {
+                      status = 'Cleared';
+                    } else if (disbursementDate != null && disbursementDate is Timestamp) {
+                      final disbursed = disbursementDate.toDate();
+                      disbursedStr = dateFormat.format(disbursed);
+                      
+                      final dueDate = DateTime(
+                        disbursed.year,
+                        disbursed.month + duration,
+                        disbursed.day,
+                      );
+                      dueDateStr = dateFormat.format(dueDate);
+                      
+                      if (DateTime.now().isAfter(dueDate)) {
+                        final daysOverdue = DateTime.now().difference(dueDate).inDays;
+                        status = 'Overdue (+$daysOverdue d)';
+                      }
                     }
-                  }
 
-                  return pw.TableRow(
-                    children: [
-                      _buildPDFTableCell(memberName),
-                      _buildPDFTableCell(fmt.format(amount.round())),
-                      _buildPDFTableCell(fmt.format(outstanding.round())),
-                      _buildPDFTableCell(disbursedStr),
-                      _buildPDFTableCell(dueDateStr),
-                      _buildPDFTableCell(status),
-                    ],
-                  );
+                    return pw.TableRow(
+                      children: [
+                        _buildPDFTableCell(memberName),
+                        _buildPDFTableCell(fmt.format(amount.round())),
+                        _buildPDFTableCell(fmt.format(outstanding.round())),
+                        _buildPDFTableCell(disbursedStr),
+                        _buildPDFTableCell(dueDateStr),
+                        _buildPDFTableCell(status),
+                      ],
+                    );
+                  } catch (e) {
+                    // Skip problematic loans
+                    debugPrint('Error processing loan for PDF: $e');
+                    return pw.TableRow(
+                      children: [
+                        _buildPDFTableCell('Error'),
+                        _buildPDFTableCell('-'),
+                        _buildPDFTableCell('-'),
+                        _buildPDFTableCell('-'),
+                        _buildPDFTableCell('-'),
+                        _buildPDFTableCell('-'),
+                      ],
+                    );
+                  }
                 }).toList(),
               ],
             ),
