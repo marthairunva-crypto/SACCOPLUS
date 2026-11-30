@@ -177,6 +177,184 @@ class _LoanApprovalScreenState extends State<LoanApprovalScreen> {
                   },
                 ),
               ),
+              // Chart Section
+              Container(
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade200, width: 1),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.04),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // Use column layout for small screens
+                    final isSmallScreen = constraints.maxWidth < 600;
+                    
+                    if (isSmallScreen) {
+                      return Column(
+                        children: [
+                          // Chart
+                          SizedBox(
+                            width: 130,
+                            height: 130,
+                            child: PieChart(
+                              PieChartData(
+                                sectionsSpace: 2,
+                                centerSpaceRadius: 38,
+                                sections: [
+                                  PieChartSectionData(
+                                    color: const Color(0xFF2E7D32),
+                                    value: clearedLoans.toDouble(),
+                                    title: '$clearedLoans',
+                                    radius: 28,
+                                    titleStyle: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  PieChartSectionData(
+                                    color: const Color(0xFF1565C0),
+                                    value: ongoingLoans.toDouble(),
+                                    title: '$ongoingLoans',
+                                    radius: 28,
+                                    titleStyle: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  PieChartSectionData(
+                                    color: const Color(0xFFD32F2F),
+                                    value: overdueLoans.toDouble(),
+                                    title: '$overdueLoans',
+                                    radius: 28,
+                                    titleStyle: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          // Legend
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Portfolio Overview',
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.black87,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              _buildLegendItem('Total Loans', totalLoans, Colors.grey.shade700),
+                              const SizedBox(height: 6),
+                              _buildLegendItem('Cleared', clearedLoans, const Color(0xFF2E7D32)),
+                              const SizedBox(height: 6),
+                              _buildLegendItem('Ongoing', ongoingLoans, const Color(0xFF1565C0)),
+                              const SizedBox(height: 6),
+                              _buildLegendItem('Overdue', overdueLoans, const Color(0xFFD32F2F)),
+                            ],
+                          ),
+                        ],
+                      );
+                    }
+                    
+                    // Row layout for larger screens
+                    return Row(
+                      children: [
+                        // Doughnut Chart
+                        SizedBox(
+                          width: 140,
+                          height: 140,
+                          child: PieChart(
+                            PieChartData(
+                              sectionsSpace: 2,
+                              centerSpaceRadius: 42,
+                              sections: [
+                                PieChartSectionData(
+                                  color: const Color(0xFF2E7D32),
+                                  value: clearedLoans.toDouble(),
+                                  title: '$clearedLoans',
+                                  radius: 32,
+                                  titleStyle: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                PieChartSectionData(
+                                  color: const Color(0xFF1565C0),
+                                  value: ongoingLoans.toDouble(),
+                                  title: '$ongoingLoans',
+                                  radius: 32,
+                                  titleStyle: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                PieChartSectionData(
+                                  color: const Color(0xFFD32F2F),
+                                  value: overdueLoans.toDouble(),
+                                  title: '$overdueLoans',
+                                  radius: 32,
+                                  titleStyle: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 24),
+                        // Legend
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Portfolio Overview',
+                                style: GoogleFonts.inter(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.black87,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              _buildLegendItem('Total Loans', totalLoans, Colors.grey.shade700),
+                              const SizedBox(height: 8),
+                              _buildLegendItem('Cleared', clearedLoans, const Color(0xFF2E7D32)),
+                              const SizedBox(height: 8),
+                              _buildLegendItem('Ongoing', ongoingLoans, const Color(0xFF1565C0)),
+                              const SizedBox(height: 8),
+                              _buildLegendItem('Overdue', overdueLoans, const Color(0xFFD32F2F)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
               // Table Section
               LayoutBuilder(
                 builder: (context, constraints) {
