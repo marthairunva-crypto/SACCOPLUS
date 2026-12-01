@@ -471,8 +471,8 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
     try {
       final pdf = pw.Document();
 
-      // Professional table row with full borders
-      pw.Widget row(String label, String amount, {bool bold = false, bool shaded = false, bool isHeader = false}) => 
+      // Professional 3-column table row (Description | Amount | Running Total)
+      pw.Widget row(String label, String amount, {String? total, bool bold = false, bool shaded = false, bool isHeader = false}) => 
         pw.Container(
           decoration: pw.BoxDecoration(
             color: shaded ? PdfColors.grey200 : (isHeader ? PdfColors.grey800 : null),
@@ -480,8 +480,9 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
           ),
           child: pw.Row(
             children: [
+              // Description column
               pw.Expanded(
-                flex: 7,
+                flex: 6,
                 child: pw.Container(
                   padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
                   child: pw.Text(
@@ -494,18 +495,35 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
                   ),
                 ),
               ),
-              pw.Container(
-                width: 0.5,
-                color: PdfColors.grey400,
-              ),
+              pw.Container(width: 0.5, color: PdfColors.grey400),
+              // Amount column (middle)
               pw.Expanded(
-                flex: 3,
+                flex: 2,
                 child: pw.Container(
                   padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
                   child: pw.Align(
                     alignment: pw.Alignment.centerRight,
                     child: pw.Text(
                       amount,
+                      style: pw.TextStyle(
+                        fontSize: 10,
+                        fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                        color: isHeader ? PdfColors.white : PdfColors.black,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              pw.Container(width: 0.5, color: PdfColors.grey400),
+              // Total column (right - running total)
+              pw.Expanded(
+                flex: 2,
+                child: pw.Container(
+                  padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
+                  child: pw.Align(
+                    alignment: pw.Alignment.centerRight,
+                    child: pw.Text(
+                      total ?? '',
                       style: pw.TextStyle(
                         fontSize: 10,
                         fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
@@ -535,35 +553,45 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
           ),
           pw.SizedBox(height: 18),
           
-          // Table header
-          row('Description', 'Amount', bold: true, isHeader: true),
-          
-          // Income section header
-          row('INCOME', '', bold: true, shaded: true),
+          // Income items (no header row - just data like the example)
           ...d.income.map((l) => row(l.label, _money(l.amount))),
-          row('Total income', _nf.format(d.totalIncome.round()), bold: true, shaded: true),
+          row('TOTAL', '', total: _nf.format(d.totalIncome.round()), bold: true, shaded: true),
           
-          pw.SizedBox(height: 8),
+          pw.SizedBox(height: 4),
           
           // Expenses section header
           row('EXPENDITURE', '', bold: true, shaded: true),
-          if (d.expenses.isEmpty) row('No expenses recorded', '-'),
-          ...d.expenses.map((l) => row(l.label, _money(l.amount))),
-          row('Total expenditure', _nf.format(d.totalExpenses.round()), bold: true, shaded: true),
+          if (d.expenses.isEmpty) 
+            row('No expenses recorded', '-')
+          else
+            ...d.expenses.map((l) => row(l.label, _money(l.amount))),
+          row('TOTAL', '', total: _nf.format(d.totalExpenses.round()), bold: true, shaded: true),
           
-          pw.SizedBox(height: 8),
+          pw.SizedBox(height: 4),
           
-          // Balance row
+          // Balance row - shown on right like the example
           row(
-            d.balance >= 0 ? 'BALANCE C/D (surplus)' : 'BALANCE C/D (deficit)', 
-            _ugx(d.balance), 
+            d.balance >= 0 ? 'BALANCE C/D' : 'BALANCE C/D (DEFICIT)', 
+            '', 
+            total: _nf.format(d.balance.abs().round()),
             bold: true, 
             shaded: true
           ),
           
           pw.SizedBox(height: 20),
-          pw.Text('Generated ${DateFormat('d MMMM yyyy, HH:mm').format(DateTime.now())}',
-              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                'Generated ${DateFormat('d MMMM yyyy, HH:mm').format(DateTime.now())}',
+                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+              ),
+              pw.Text(
+                'Prepared by: __________________',
+                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+              ),
+            ],
+          ),
         ],
       ));
 
