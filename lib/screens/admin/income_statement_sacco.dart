@@ -60,6 +60,36 @@ String _ordinal(int d) {
   }
 }
 
+// ── Data-reading helpers ─────────────────────────────────────────────────────
+DateTime? _ts(dynamic v) {
+  if (v is Timestamp) return v.toDate();
+  if (v is DateTime) return v;
+  if (v is String) return DateTime.tryParse(v);
+  if (v is num) return DateTime.fromMillisecondsSinceEpoch(v.toInt());
+  return null;
+}
+
+/// Different screens save the date under different keys. Take the first one found.
+DateTime? _firstDate(Map<String, dynamic> d, List<String> keys) {
+  for (final k in keys) {
+    final t = _ts(d[k]);
+    if (t != null) return t;
+  }
+  return null;
+}
+
+double _n(dynamic v) {
+  if (v is num) return v.toDouble();
+  return double.tryParse('${v ?? ''}'.replaceAll(',', '')) ?? 0.0;
+}
+
+/// Only count records that actually went through.
+bool _okStatus(Map<String, dynamic> d) {
+  final s = (d['status'] ?? '').toString().toLowerCase();
+  return s.isEmpty ||
+      const {'approved', 'completed', 'paid', 'success', 'successful', 'active'}.contains(s);
+}
+
 BoxDecoration _card() => BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(12),
@@ -85,6 +115,12 @@ class _Statement {
   double get totalExpenses => expenses.fold(0.0, (s, l) => s + l.amount);
   double get balance => totalIncome - totalExpenses;
 
+  /// Balance b/f is the first income line.
+  double get openingBalance => income.isEmpty ? 0.0 : income.first.amount;
+
+  /// Real income earned this month (excludes balance b/f).
+  double get periodIncome => totalIncome - openingBalance;
+
   DateTime get asAt => DateTime(year, month + 1, 0);
   String get asAtLabel =>
       '${asAt.day}${_ordinal(asAt.day)} ${DateFormat('MMMM yyyy').format(asAt)}';
@@ -101,6 +137,7 @@ const _incomeLabels = <String, String>{
   'stationery': 'Stationery',
   'shares': 'Shares',
   'penalties': 'Penalties',
+  'otherIncome': 'Other income',
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -119,40 +156,32 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
   bool _hideZero = false;
   String? _error;
   _Statement? _data;
-  double? _manualOpeningBalance;  // Opening balance from Monthly Report
+  double? _manualOpeningBalance; // Opening balance from Monthly Report
+  int _reqId = 0; // ignore stale responses when user flips months fast
 
   @override
   void initState() {
     super.initState();
-    _loadManualOpening();
     _loadData();
   }
 
   // ── Load Manual Opening Balance from Monthly Report ───────────────────────
-  Future<void> _loadManualOpening() async {
+  Future<double?> _loadManualOpening() async {
     try {
       final tenantId = FirebaseService.sessionTenantId;
       final monthKey = '${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}';
-      
-      // Use the same collection as Monthly Report
       final doc = await FirebaseFirestore.instance
           .collection('account_snapshots')
           .doc('$tenantId-$monthKey')
           .get();
-      
-      if (doc.exists && mounted) {
-        final hasManual = doc.data()?['hasManualOpening'] == true;
-        setState(() {
-          _manualOpeningBalance = hasManual 
-              ? ((doc.data()?['opening'] ?? 0) as num).toDouble()
-              : null;
-        });
-        debugPrint('📊 Loaded opening balance from Monthly Report for $monthKey: $_manualOpeningBalance');
-      } else {
-        setState(() => _manualOpeningBalance = null);
-      }
+
+      final hasManual = doc.exists && doc.data()?['hasManualOpening'] == true;
+      final value = hasManual ? _n(doc.data()?['opening']) : null;
+      debugPrint('📊 Opening balance for $monthKey: $value');
+      return value;
     } catch (e) {
       debugPrint('Error loading opening balance: $e');
+      return null;
     }
   }
 
@@ -161,7 +190,7 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
     final controller = TextEditingController(
       text: _manualOpeningBalance?.toStringAsFixed(0) ?? '0',
     );
-    
+
     final result = await showDialog<double>(
       context: context,
       builder: (context) => AlertDialog(
@@ -187,10 +216,7 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
           ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('CANCEL'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('CANCEL')),
           ElevatedButton(
             onPressed: () {
               final value = double.tryParse(controller.text.replaceAll(',', '')) ?? 0;
@@ -203,52 +229,48 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
       ),
     );
 
-    if (result != null) {
-      try {
-        final tenantId = FirebaseService.sessionTenantId;
-        final monthKey = '${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}';
-        
-        await FirebaseFirestore.instance
-            .collection('income-statement-openings')
-            .doc('$tenantId-$monthKey')
-            .set({
-          'tenantId': tenantId,
-          'monthKey': monthKey,
-          'year': selectedDate.year,
-          'month': selectedDate.month,
-          'openingBalance': result,
-          'updatedAt': FieldValue.serverTimestamp(),
-          'updatedBy': FirebaseService.sessionUid,
-        });
+    if (result == null) return;
+    try {
+      final tenantId = FirebaseService.sessionTenantId;
+      final monthKey = '${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}';
 
-        setState(() => _manualOpeningBalance = result);
-        _loadData();  // Reload to show new balance
-        
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('✓ Opening balance saved'), backgroundColor: Colors.green),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
-          );
-        }
+      // SAME collection/doc that _loadManualOpening reads (Monthly Report snapshots)
+      await FirebaseFirestore.instance
+          .collection('account_snapshots')
+          .doc('$tenantId-$monthKey')
+          .set({
+        'tenantId': tenantId,
+        'monthKey': monthKey,
+        'opening': result,
+        'hasManualOpening': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+        'updatedBy': FirebaseService.sessionUid,
+      }, SetOptions(merge: true));
+
+      await _loadData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('✓ Opening balance saved'), backgroundColor: Colors.green),
+        );
       }
+    } catch (e) {
+      _showError('Error: $e');
     }
   }
 
   // ── Data ───────────────────────────────────────────────────────────────────
   Future<void> _loadData() async {
+    final myReq = ++_reqId;
     setState(() {
       isLoading = true;
       _error = null;
     });
     try {
-      final data = await _fetch(selectedDate.year, selectedDate.month);
-      if (!mounted) return;
+      final opening = await _loadManualOpening(); // finish this FIRST
+      final data = await _fetch(selectedDate.year, selectedDate.month, opening);
+      if (!mounted || myReq != _reqId) return;
       setState(() {
+        _manualOpeningBalance = opening;
         _data = data;
         isLoading = false;
       });
@@ -261,7 +283,7 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
         if (end == -1) end = s.length;
         debugPrint('Firestore index required. Open: ${s.substring(i, end)}');
       }
-      if (!mounted) return;
+      if (!mounted || myReq != _reqId) return;
       setState(() {
         isLoading = false;
         _error = s.replaceFirst('Exception: ', '');
@@ -269,174 +291,109 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
     }
   }
 
-  Future<_Statement> _fetch(int year, int month) async {
+  Future<_Statement> _fetch(int year, int month, double? opening) async {
     final startDate = DateTime(year, month, 1);
-    final endDate = DateTime(year, month + 1, 0, 23, 59, 59);
+    final endDate = DateTime(year, month + 1, 1); // exclusive → no 23:59:59 gap
+    bool inMonth(DateTime? t) => t != null && !t.isBefore(startDate) && t.isBefore(endDate);
+
     final db = FirebaseFirestore.instance;
     final tenantId = FirebaseService.sessionTenantId;
+
+    Future<List<Map<String, dynamic>>> docs(String col) async {
+      final snap = await db.collection(col).where('tenantId', isEqualTo: tenantId).get();
+      debugPrint('📊 $col: ${snap.docs.length} docs');
+      return snap.docs.map((d) => d.data()).toList();
+    }
 
     final income = <String, double>{for (final k in _incomeLabels.keys) k: 0.0};
     final expenses = <String, double>{};
 
-    // ── 1. LOAN REPAYMENTS (PRINCIPAL + INTEREST) ──
-    // Note: Querying without date range first to avoid index issues
-    final repaymentsSnap = await db
-        .collection(AppConstants.repaymentsCol)
-        .where('tenantId', isEqualTo: tenantId)
-        .get();
+    // ── 1. LOAN REPAYMENTS (principal + interest) ───────────────────────────
+    // Two collections exist: the repayments screen writes to repaymentsCol,
+    // the teller writes to 'saccoplus-loan-repayments'. Read both, de-dupe.
+    final seenRepay = <String>{};
+    for (final col in [AppConstants.repaymentsCol, 'saccoplus-loan-repayments']) {
+      for (final d in await docs(col)) {
+        if (!_okStatus(d)) continue;
+        final when = _firstDate(d, ['paymentDate', 'timestamp', 'createdAt', 'date']);
+        if (!inMonth(when)) continue;
 
-    debugPrint('📊 Loaded ${repaymentsSnap.docs.length} total repayments for tenant');
-    int matchingCount = 0;
-    for (final doc in repaymentsSnap.docs) {
-      final data = doc.data();
-      final paymentDateTs = data['paymentDate'] as Timestamp?;
-      if (paymentDateTs == null) continue;
-      
-      final paymentDate = paymentDateTs.toDate();
-      if (paymentDate.isBefore(startDate) || paymentDate.isAfter(endDate)) continue;
-      
-      matchingCount++;
-      final principal = ((data['principalAmount'] ?? data['principalPaid'] ?? 0) as num).toDouble();
-      final interest = ((data['interestAmount'] ?? data['interestPaid'] ?? 0) as num).toDouble();
-      income['principle'] = (income['principle'] ?? 0) + principal;
-      income['interest'] = (income['interest'] ?? 0) + interest;
-      debugPrint('  ✓ Repayment ${doc.id}: principal=$principal, interest=$interest');
-    }
-    debugPrint('📊 Filtered to $matchingCount repayments for $year-$month');
+        final principal = _n(d['principalAmount'] ?? d['principalPaid'] ?? d['principalPayment']);
+        final interest = _n(d['interestAmount'] ?? d['interestPaid'] ?? d['interestPayment']);
 
-    // ── 2. SAVINGS DEPOSITS ──
-    final savingsSnap = await db
-        .collection(AppConstants.savingsTxnCol)
-        .where('tenantId', isEqualTo: tenantId)
-        .get();
+        final key = '${d['loanId']}|${when!.millisecondsSinceEpoch ~/ 1000}|$principal|$interest';
+        if (!seenRepay.add(key)) continue; // same repayment written to both places
 
-    debugPrint('📊 Loaded ${savingsSnap.docs.length} total savings transactions');
-    int savingsCount = 0;
-    for (final doc in savingsSnap.docs) {
-      final data = doc.data();
-      final type = (data['type'] ?? '').toString().toLowerCase();
-      if (type != 'deposit') continue;
-      
-      final timestampTs = data['timestamp'] as Timestamp?;
-      if (timestampTs == null) continue;
-      
-      final timestamp = timestampTs.toDate();
-      if (timestamp.isBefore(startDate) || timestamp.isAfter(endDate)) continue;
-      
-      savingsCount++;
-      final amount = ((data['amount'] ?? 0) as num).toDouble();
-      income['savings'] = (income['savings'] ?? 0) + amount;
-    }
-    debugPrint('📊 Filtered to $savingsCount savings deposits for $year-$month');
-
-    // ── 3. SHARE PURCHASES ──
-    final sharesSnap = await db
-        .collection(AppConstants.sharesCol)
-        .where('tenantId', isEqualTo: tenantId)
-        .get();
-
-    debugPrint('📊 Loaded ${sharesSnap.docs.length} total share purchases');
-    int sharesCount = 0;
-    for (final doc in sharesSnap.docs) {
-      final data = doc.data();
-      final timestampTs = data['timestamp'] as Timestamp?;
-      if (timestampTs == null) continue;
-      
-      final timestamp = timestampTs.toDate();
-      if (timestamp.isBefore(startDate) || timestamp.isAfter(endDate)) continue;
-      
-      sharesCount++;
-      final amount = ((data['amount'] ?? 0) as num).toDouble();
-      income['shares'] = (income['shares'] ?? 0) + amount;
-    }
-    debugPrint('📊 Filtered to $sharesCount share purchases for $year-$month');
-
-    // ── 4. TELLER TRANSACTIONS (for fees, penalties, revenue) ──
-    final tellerSnap = await db
-        .collection(AppConstants.tellerTxnCol)
-        .where('tenantId', isEqualTo: tenantId)
-        .get();
-
-    debugPrint('📊 Loaded ${tellerSnap.docs.length} total teller transactions');
-    int tellerIncomeCount = 0;
-    int tellerExpenseCount = 0;
-    for (final doc in tellerSnap.docs) {
-      final data = doc.data();
-      final timestampTs = data['timestamp'] as Timestamp?;
-      if (timestampTs == null) continue;
-      
-      final timestamp = timestampTs.toDate();
-      if (timestamp.isBefore(startDate) || timestamp.isAfter(endDate)) continue;
-      
-      final type = (data['type'] ?? '').toString().toLowerCase();
-      final category = (data['category'] ?? '').toString().toLowerCase();
-      final source = (data['source'] ?? '').toString().toLowerCase();
-      final description = (data['description'] ?? '').toString().toLowerCase();
-      final amount = ((data['amount'] ?? 0) as num).toDouble().abs();
-
-      // INCOME: type == 'revenue'
-      if (type == 'revenue') {
-        tellerIncomeCount++;
-        
-        void add(String k) {
-          income[k] = (income[k] ?? 0) + amount;
-          debugPrint('  💰 Teller income ($k): +$amount from "$source"');
-        }
-
-        final combined = '$description $source $category'.toLowerCase();
-        
-        // NOTE: DO NOT add to principle, interest, savings, or shares here!
-        // Those come from dedicated collections to avoid double-counting:
-        // - Principle & Interest → saccoplus-repayments
-        // - Savings → saccoplus-savings-transactions  
-        // - Shares → saccoplus-shares
-        
-        if (combined.contains('penalty') || combined.contains('penalties')) {
-          add('penalties');
-        } else if (combined.contains('membership')) {
-          add('membership');
-        } else if (combined.contains('loan') && (combined.contains('form') || combined.contains('application'))) {
-          add('loanForms');
-        } else if (combined.contains('processing') || combined.contains('appraisal')) {
-          add('loanForms');
-        } else if (combined.contains('stamp') || combined.contains('duty')) {
-          add('loanForms');
-        } else if (combined.contains('insurance')) {
-          add('loanForms');
-        } else if (combined.contains('fee') || combined.contains('charge')) {
-          add('loanForms');
-        } else if (combined.contains('stationery')) {
-          add('stationery');
-        } else if (combined.contains('transport') || combined.contains('photo')) {
-          add('stationery');
-        } else {
-          // Default: probably a fee or stationery item
-          add('stationery');
-        }
+        income['principle'] = income['principle']! + principal;
+        income['interest'] = income['interest']! + interest;
       }
-      // EXPENSES: type == 'expense'
-      else if (type == 'expense') {
-        tellerExpenseCount++;
+    }
+
+    // ── 2. SAVINGS-RELATED FEES (withdrawal charges, maintenance fees, etc.) ─
+    // NOTE: Savings DEPOSITS are liabilities, not income.
+    // Only count fees/charges related to savings accounts.
+    // These come from teller transactions with 'savings' in description + type='revenue'
+    // (Will be processed in section 4 below, no separate query needed)
+
+    // ── 3. SHARE PURCHASES (not withdrawals) ────────────────────────────────
+    for (final d in await docs(AppConstants.sharesCol)) {
+      final type = (d['type'] ?? '').toString().toLowerCase();
+      if (type.isNotEmpty && type != 'purchase') continue;
+      if (!_okStatus(d)) continue;
+      final when = _firstDate(d, ['timestamp', 'createdAt', 'date']);
+      if (!inMonth(when)) continue;
+      income['shares'] = income['shares']! + _n(d['amount']);
+    }
+
+    // ── 4. TELLER TRANSACTIONS (fees, penalties, other revenue, expenses) ───
+    // NOTE: principal/interest/savings/shares are NOT taken from here
+    // (they come from their own collections above) to avoid double counting.
+    for (final d in await docs(AppConstants.tellerTxnCol)) {
+      if (!_okStatus(d)) continue;
+      final when = _firstDate(d, ['timestamp', 'createdAt', 'date']);
+      if (!inMonth(when)) continue;
+
+      final type = (d['type'] ?? '').toString().toLowerCase();
+      final category = (d['category'] ?? '').toString().toLowerCase();
+      final source = (d['source'] ?? '').toString().toLowerCase();
+      final description = (d['description'] ?? '').toString().toLowerCase();
+      final amount = _n(d['amount']).abs();
+
+      if (type == 'revenue') {
+        final c = '$description $source $category';
+        String k;
+        if (c.contains('penalt')) {
+          k = 'penalties';
+        } else if (c.contains('membership')) {
+          k = 'membership';
+        } else if (c.contains('savings') || c.contains('withdrawal fee') || c.contains('maintenance fee')) {
+          k = 'savings';  // Savings-related fees (withdrawal charges, maintenance, etc.)
+        } else if (c.contains('stationery') || c.contains('photo') || c.contains('transport')) {
+          k = 'stationery';
+        } else if (c.contains('loan') ||
+            c.contains('form') ||
+            c.contains('processing') ||
+            c.contains('appraisal') ||
+            c.contains('stamp') ||
+            c.contains('duty') ||
+            c.contains('insurance') ||
+            c.contains('fee') ||
+            c.contains('charge')) {
+          k = 'loanForms';
+        } else {
+          k = 'otherIncome'; // was wrongly dumped in Stationery before
+        }
+        income[k] = income[k]! + amount;
+      } else if (type == 'expense') {
         final key = category.isNotEmpty ? category : 'other';
         expenses[key] = (expenses[key] ?? 0) + amount;
       }
     }
-    debugPrint('📊 Filtered to $tellerIncomeCount teller income and $tellerExpenseCount expenses for $year-$month');
 
-    // Opening balance: use manual value if set, otherwise 0
-    income['balBF'] = _manualOpeningBalance ?? 0.0;
+    income['balBF'] = opening ?? 0.0;
 
-    debugPrint('💰 Opening balance (manual): ${income['balBF']}');
-    debugPrint('💰 Income totals:');
-    debugPrint('   - principle: ${income['principle']} (from ${matchingCount} repayments)');
-    debugPrint('   - interest: ${income['interest']} (from ${matchingCount} repayments)');
-    debugPrint('   - savings: ${income['savings']} (from ${savingsCount} deposits)');
-    debugPrint('   - shares: ${income['shares']} (from ${sharesCount} purchases)');
-    debugPrint('   - loanForms: ${income['loanForms']}');
-    debugPrint('   - membership: ${income['membership']}');
-    debugPrint('   - stationery: ${income['stationery']}');
-    debugPrint('   - penalties: ${income['penalties']}');
-    debugPrint('💸 Expense categories: ${expenses.keys.join(", ")}');
+    debugPrint('💰 Income: $income');
+    debugPrint('💸 Expenses: $expenses');
 
     final expenseLines = expenses.entries.map((e) => _Line(_prettyLabel(e.key), e.value)).toList()
       ..sort((a, b) => b.amount.compareTo(a.amount));
@@ -452,7 +409,6 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
   // ── Actions ────────────────────────────────────────────────────────────────
   void _shiftMonth(int delta) {
     setState(() => selectedDate = DateTime(selectedDate.year, selectedDate.month + delta));
-    _loadManualOpening();
     _loadData();
   }
 
@@ -468,7 +424,6 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
       final next = DateTime(picked.year, picked.month);
       if (next != selectedDate) {
         setState(() => selectedDate = next);
-        _loadManualOpening();
         _loadData();
       }
     }
@@ -480,40 +435,22 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
     try {
       final pdf = pw.Document();
 
-      // Professional 3-column table row (Description | Amount | Running Total)
-      pw.Widget row(String label, String amount, {String? total, bool bold = false, bool shaded = false, bool isHeader = false}) => 
-        pw.Container(
-          decoration: pw.BoxDecoration(
-            color: shaded ? PdfColors.grey200 : (isHeader ? PdfColors.grey800 : null),
-            border: pw.Border.all(color: PdfColors.grey400, width: 0.5),
-          ),
-          child: pw.Row(
-            children: [
-              // Description column
-              pw.Expanded(
-                flex: 6,
-                child: pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
-                  child: pw.Text(
-                    label,
-                    style: pw.TextStyle(
-                      fontSize: 10,
-                      fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-                      color: isHeader ? PdfColors.white : PdfColors.black,
-                    ),
-                  ),
-                ),
-              ),
-              pw.Container(width: 0.5, color: PdfColors.grey400),
-              // Amount column (middle)
-              pw.Expanded(
-                flex: 2,
-                child: pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
-                  child: pw.Align(
-                    alignment: pw.Alignment.centerRight,
+      // 3-column table row (Description | Amount | Running Total)
+      pw.Widget row(String label, String amount,
+              {String? total, bool bold = false, bool shaded = false, bool isHeader = false}) =>
+          pw.Container(
+            decoration: pw.BoxDecoration(
+              color: shaded ? PdfColors.grey200 : (isHeader ? PdfColors.grey800 : null),
+              border: pw.Border.all(color: PdfColors.grey400, width: 0.5),
+            ),
+            child: pw.Row(
+              children: [
+                pw.Expanded(
+                  flex: 6,
+                  child: pw.Container(
+                    padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
                     child: pw.Text(
-                      amount,
+                      label,
                       style: pw.TextStyle(
                         fontSize: 10,
                         fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
@@ -522,29 +459,45 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
                     ),
                   ),
                 ),
-              ),
-              pw.Container(width: 0.5, color: PdfColors.grey400),
-              // Total column (right - running total)
-              pw.Expanded(
-                flex: 2,
-                child: pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
-                  child: pw.Align(
-                    alignment: pw.Alignment.centerRight,
-                    child: pw.Text(
-                      total ?? '',
-                      style: pw.TextStyle(
-                        fontSize: 10,
-                        fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-                        color: isHeader ? PdfColors.white : PdfColors.black,
+                pw.Container(width: 0.5, color: PdfColors.grey400),
+                pw.Expanded(
+                  flex: 2,
+                  child: pw.Container(
+                    padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
+                    child: pw.Align(
+                      alignment: pw.Alignment.centerRight,
+                      child: pw.Text(
+                        amount,
+                        style: pw.TextStyle(
+                          fontSize: 10,
+                          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                          color: isHeader ? PdfColors.white : PdfColors.black,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        );
+                pw.Container(width: 0.5, color: PdfColors.grey400),
+                pw.Expanded(
+                  flex: 2,
+                  child: pw.Container(
+                    padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
+                    child: pw.Align(
+                      alignment: pw.Alignment.centerRight,
+                      child: pw.Text(
+                        total ?? '',
+                        style: pw.TextStyle(
+                          fontSize: 10,
+                          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                          color: isHeader ? PdfColors.white : PdfColors.black,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
 
       pdf.addPage(pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
@@ -561,7 +514,7 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
             ]),
           ),
           pw.SizedBox(height: 18),
-          
+
           // Income items with running total in right column
           ...() {
             double runningTotal = 0.0;
@@ -571,28 +524,26 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
             }).toList();
           }(),
           row('TOTAL', '', total: _nf.format(d.totalIncome.round()), bold: true, shaded: true),
-          
+
           pw.SizedBox(height: 4),
-          
-          // Expenses section header
+
           row('EXPENDITURE', '', bold: true, shaded: true),
-          if (d.expenses.isEmpty) 
+          if (d.expenses.isEmpty)
             row('No expenses recorded', '-')
           else
             ...d.expenses.map((l) => row(l.label, _money(l.amount))),
           row('TOTAL', '', total: _nf.format(d.totalExpenses.round()), bold: true, shaded: true),
-          
+
           pw.SizedBox(height: 4),
-          
-          // Balance row - shown on right like the example
+
           row(
-            d.balance >= 0 ? 'BALANCE C/D' : 'BALANCE C/D (DEFICIT)', 
-            '', 
+            d.balance >= 0 ? 'BALANCE C/D' : 'BALANCE C/D (DEFICIT)',
+            '',
             total: _nf.format(d.balance.abs().round()),
-            bold: true, 
-            shaded: true
+            bold: true,
+            shaded: true,
           ),
-          
+
           pw.SizedBox(height: 20),
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -851,18 +802,19 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
   }
 
   Widget _kpis(_Statement d, double w) {
-    final ratio = d.totalIncome == 0 ? 0.0 : d.totalExpenses / d.totalIncome * 100;
+    // Balance b/f is NOT income, so KPIs use period income only.
+    final ratio = d.periodIncome <= 0 ? 0.0 : d.totalExpenses / d.periodIncome * 100;
     final surplus = d.balance >= 0;
     final cards = [
-      _Kpi('Total income', _ugx(d.totalIncome), Icons.south_west_rounded, _Pal.green,
-          sub: DateFormat('MMMM yyyy').format(selectedDate)),
+      _Kpi('Income this month', _ugx(d.periodIncome), Icons.south_west_rounded, _Pal.green,
+          sub: 'Excl. balance b/f'),
       _Kpi('Total expenditure', _ugx(d.totalExpenses), Icons.north_east_rounded, _Pal.blue,
           sub: '${d.expenses.length} ${d.expenses.length == 1 ? 'category' : 'categories'}'),
-      _Kpi(surplus ? 'Surplus' : 'Deficit', _ugx(d.balance), surplus ? Icons.trending_up : Icons.trending_down,
-          surplus ? _Pal.green : _Pal.red,
-          sub: 'Balance c/d'),
+      _Kpi(surplus ? 'Balance c/d' : 'Deficit c/d', _ugx(d.balance),
+          surplus ? Icons.trending_up : Icons.trending_down, surplus ? _Pal.green : _Pal.red,
+          sub: 'Incl. b/f of ${_ugx(d.openingBalance)}'),
       _Kpi('Expenses vs income', '${ratio.toStringAsFixed(1)}%', Icons.percent_rounded, _Pal.purple,
-          sub: d.totalIncome == 0 ? 'No income recorded' : 'Share of income spent'),
+          sub: d.periodIncome <= 0 ? 'No income recorded' : 'Share of income spent'),
     ];
     final cols = w >= 1000 ? 4 : (w >= 560 ? 2 : 1);
     const gap = 12.0;
@@ -1041,14 +993,16 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
   }
 
   Widget _sidePanel(_Statement d) {
-    final inc = d.income.where((l) => l.amount > 0).toList()..sort((a, b) => b.amount.compareTo(a.amount));
+    // skip(1) = skip "Balance b/f" (not real income)
+    final inc = d.income.skip(1).where((l) => l.amount > 0).toList()
+      ..sort((a, b) => b.amount.compareTo(a.amount));
     final exp = d.expenses.where((l) => l.amount > 0).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _BarsCard(
           title: 'Income mix',
-          subtitle: 'Share of total income',
+          subtitle: 'Share of income this month (excl. b/f)',
           items: [for (var i = 0; i < inc.length; i++) _Bar(inc[i].label, inc[i].amount, _palette[i % _palette.length])],
           empty: 'No income recorded yet.',
         ),
