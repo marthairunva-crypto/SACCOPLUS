@@ -385,7 +385,17 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
 
         final combined = '$description $source $category'.toLowerCase();
         
-        if (combined.contains('loan') && (combined.contains('form') || combined.contains('application'))) {
+        // NOTE: DO NOT add to principle, interest, savings, or shares here!
+        // Those come from dedicated collections to avoid double-counting:
+        // - Principle & Interest → saccoplus-repayments
+        // - Savings → saccoplus-savings-transactions  
+        // - Shares → saccoplus-shares
+        
+        if (combined.contains('penalty') || combined.contains('penalties')) {
+          add('penalties');
+        } else if (combined.contains('membership')) {
+          add('membership');
+        } else if (combined.contains('loan') && (combined.contains('form') || combined.contains('application'))) {
           add('loanForms');
         } else if (combined.contains('processing') || combined.contains('appraisal')) {
           add('loanForms');
@@ -393,24 +403,15 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
           add('loanForms');
         } else if (combined.contains('insurance')) {
           add('loanForms');
-        } else if (combined.contains('membership')) {
-          add('membership');
+        } else if (combined.contains('fee') || combined.contains('charge')) {
+          add('loanForms');
         } else if (combined.contains('stationery')) {
           add('stationery');
         } else if (combined.contains('transport') || combined.contains('photo')) {
           add('stationery');
-        } else if (combined.contains('penalty') || combined.contains('penalties')) {
-          add('penalties');
-        } else if (combined.contains('interest')) {
-          add('interest');
-        } else if (combined.contains('share')) {
-          add('shares');
-        } else if (combined.contains('savings') || combined.contains('deposit')) {
-          add('savings');
-        } else if (combined.contains('fee') || combined.contains('charge')) {
-          add('loanForms');
         } else {
-          add('stationery');  // Default fallback
+          // Default: probably a fee or stationery item
+          add('stationery');
         }
       }
       // EXPENSES: type == 'expense'
@@ -426,7 +427,15 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
     income['balBF'] = _manualOpeningBalance ?? 0.0;
 
     debugPrint('💰 Opening balance (manual): ${income['balBF']}');
-    debugPrint('💰 Income totals: principle=${income['principle']}, interest=${income['interest']}, savings=${income['savings']}, shares=${income['shares']}');
+    debugPrint('💰 Income totals:');
+    debugPrint('   - principle: ${income['principle']} (from ${matchingCount} repayments)');
+    debugPrint('   - interest: ${income['interest']} (from ${matchingCount} repayments)');
+    debugPrint('   - savings: ${income['savings']} (from ${savingsCount} deposits)');
+    debugPrint('   - shares: ${income['shares']} (from ${sharesCount} purchases)');
+    debugPrint('   - loanForms: ${income['loanForms']}');
+    debugPrint('   - membership: ${income['membership']}');
+    debugPrint('   - stationery: ${income['stationery']}');
+    debugPrint('   - penalties: ${income['penalties']}');
     debugPrint('💸 Expense categories: ${expenses.keys.join(", ")}');
 
     final expenseLines = expenses.entries.map((e) => _Line(_prettyLabel(e.key), e.value)).toList()
@@ -553,8 +562,14 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
           ),
           pw.SizedBox(height: 18),
           
-          // Income items (no header row - just data like the example)
-          ...d.income.map((l) => row(l.label, _money(l.amount))),
+          // Income items with running total in right column
+          ...() {
+            double runningTotal = 0.0;
+            return d.income.map((l) {
+              runningTotal += l.amount;
+              return row(l.label, _money(l.amount), total: _nf.format(runningTotal.round()));
+            }).toList();
+          }(),
           row('TOTAL', '', total: _nf.format(d.totalIncome.round()), bold: true, shaded: true),
           
           pw.SizedBox(height: 4),
