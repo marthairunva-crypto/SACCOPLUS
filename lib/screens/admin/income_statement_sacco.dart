@@ -41,6 +41,7 @@ String _money(num v) => v == 0 ? '-' : (v < 0 ? '(${_nf.format(v.abs().round())}
 String _ugx(num v) => v < 0 ? '-UGX ${_nf.format(v.abs().round())}' : 'UGX ${_nf.format(v.round())}';
 
 String _prettyLabel(String s) {
+  if (s == 'loan_out') return 'Loan out';
   final t = s.replaceAll('_', ' ').trim();
   if (t.isEmpty) return 'Other';
   return t[0].toUpperCase() + t.substring(1).toLowerCase();
@@ -329,11 +330,16 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
       }
     }
 
-    // ── 2. SAVINGS-RELATED FEES (withdrawal charges, maintenance fees, etc.) ─
-    // NOTE: Savings DEPOSITS are liabilities, not income.
-    // Only count fees/charges related to savings accounts.
-    // These come from teller transactions with 'savings' in description + type='revenue'
-    // (Will be processed in section 4 below, no separate query needed)
+    // ── 2. SAVINGS DEPOSITS ─────────────────────────────────────────────────
+    // Note: Technically deposits are liabilities (owed to members), but showing
+    // here to track member activity. Consider this a "cash inflow" report.
+    for (final d in await docs(AppConstants.savingsTxnCol)) {
+      if ((d['type'] ?? '').toString().toLowerCase() != 'deposit') continue;
+      if (!_okStatus(d)) continue;
+      final when = _firstDate(d, ['timestamp', 'createdAt', 'date']);
+      if (!inMonth(when)) continue;
+      income['savings'] = income['savings']! + _n(d['amount']);
+    }
 
     // ── 3. SHARE PURCHASES (not withdrawals) ────────────────────────────────
     for (final d in await docs(AppConstants.sharesCol)) {
@@ -366,8 +372,6 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
           k = 'penalties';
         } else if (c.contains('membership')) {
           k = 'membership';
-        } else if (c.contains('savings') || c.contains('withdrawal fee') || c.contains('maintenance fee')) {
-          k = 'savings';  // Savings-related fees (withdrawal charges, maintenance, etc.)
         } else if (c.contains('stationery') || c.contains('photo') || c.contains('transport')) {
           k = 'stationery';
         } else if (c.contains('loan') ||
@@ -381,13 +385,25 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
             c.contains('charge')) {
           k = 'loanForms';
         } else {
-          k = 'otherIncome'; // was wrongly dumped in Stationery before
+          k = 'otherIncome';
         }
         income[k] = income[k]! + amount;
       } else if (type == 'expense') {
         final key = category.isNotEmpty ? category : 'other';
         expenses[key] = (expenses[key] ?? 0) + amount;
       }
+    }
+
+    // ── 5. LOANS DISBURSED (money given out = expense) ──────────────────────
+    for (final d in await docs(AppConstants.loansCol)) {
+      final st = (d['status'] ?? '').toString().toLowerCase();
+      if (!['disbursed', 'active', 'overdue', 'paid'].contains(st)) continue;
+      
+      final when = _firstDate(d, ['disbursedAt', 'disbursementDate', 'createdAt']);
+      if (!inMonth(when)) continue;
+      
+      final amount = _n(d['loanAmount'] ?? d['amount'] ?? d['principal']);
+      expenses['loan_out'] = (expenses['loan_out'] ?? 0) + amount;
     }
 
     income['balBF'] = opening ?? 0.0;
