@@ -452,29 +452,35 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
     try {
       final pdf = pw.Document();
 
-      // 3-column table row (Description | Amount | Running Total)
+      // Professional 3-column table row with better styling
       pw.Widget row(String label, String amount,
-              {String? total, bool bold = false, bool shaded = false, bool isHeader = false}) =>
+              {String? total, bool bold = false, bool shaded = false, bool isHeader = false, bool isEven = false}) =>
           pw.Container(
             decoration: pw.BoxDecoration(
-              color: shaded ? PdfColors.grey200 : (isHeader ? PdfColors.grey800 : null),
-              border: pw.Border.all(color: PdfColors.grey400, width: 0.5),
+              color: isHeader 
+                  ? const PdfColor.fromInt(0xFF1E3A8A)  // Deep blue header
+                  : shaded 
+                      ? PdfColors.grey300  // Shaded for totals
+                      : isEven 
+                          ? const PdfColor.fromInt(0xFFF9FAFB)  // Very light grey for even rows
+                          : PdfColors.white,  // White for odd rows
+              border: pw.Border.all(color: const PdfColor.fromInt(0xFFE5E7EB), width: 0.5),
             ),
             child: pw.Row(
               children: [
                 pw.Expanded(
                   flex: 6,
                   child: pw.Container(
-                    padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
-                    decoration: const pw.BoxDecoration(
-                      border: pw.Border(right: pw.BorderSide(color: PdfColors.grey600, width: 1)),
+                    padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                    decoration: pw.BoxDecoration(
+                      border: pw.Border(right: pw.BorderSide(color: const PdfColor.fromInt(0xFFD1D5DB), width: 0.8)),
                     ),
                     child: pw.Text(
                       label,
                       style: pw.TextStyle(
-                        fontSize: 10,
+                        fontSize: bold ? 10.5 : 10,
                         fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-                        color: isHeader ? PdfColors.white : PdfColors.black,
+                        color: isHeader ? PdfColors.white : PdfColors.grey800,
                       ),
                     ),
                   ),
@@ -482,18 +488,18 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
                 pw.Expanded(
                   flex: 2,
                   child: pw.Container(
-                    padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
-                    decoration: const pw.BoxDecoration(
-                      border: pw.Border(right: pw.BorderSide(color: PdfColors.grey600, width: 1)),
+                    padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                    decoration: pw.BoxDecoration(
+                      border: pw.Border(right: pw.BorderSide(color: const PdfColor.fromInt(0xFFD1D5DB), width: 0.8)),
                     ),
                     child: pw.Align(
                       alignment: pw.Alignment.centerRight,
                       child: pw.Text(
                         amount,
                         style: pw.TextStyle(
-                          fontSize: 10,
+                          fontSize: bold ? 10.5 : 10,
                           fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-                          color: isHeader ? PdfColors.white : PdfColors.black,
+                          color: isHeader ? PdfColors.white : PdfColors.grey800,
                         ),
                       ),
                     ),
@@ -502,15 +508,15 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
                 pw.Expanded(
                   flex: 2,
                   child: pw.Container(
-                    padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
+                    padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 12),
                     child: pw.Align(
                       alignment: pw.Alignment.centerRight,
                       child: pw.Text(
                         total ?? '',
                         style: pw.TextStyle(
-                          fontSize: 10,
+                          fontSize: bold ? 10.5 : 10,
                           fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
-                          color: isHeader ? PdfColors.white : PdfColors.black,
+                          color: isHeader ? PdfColors.white : (bold ? const PdfColor.fromInt(0xFF1E3A8A) : PdfColors.grey800),
                         ),
                       ),
                     ),
@@ -531,64 +537,149 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
 
       pdf.addPage(pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(36),
+        margin: const pw.EdgeInsets.all(32),
         build: (_) => [
-          pw.Center(
-            child: pw.Column(children: [
-              if (logoImg != null) ...[
-                pw.Image(logoImg, width: 60, height: 60),
-                pw.SizedBox(height: 8),
-              ],
-              pw.Text('MBADIFA SACCO', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 4),
-              pw.Text('INCOME STATEMENT AS AT ${d.asAtLabel.toUpperCase()}',
-                  style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 2),
-              pw.Text('Amounts in UGX', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
-            ]),
-          ),
-          pw.SizedBox(height: 18),
-
-          // Income items with running total in right column
-          ...() {
-            double runningTotal = 0.0;
-            return d.income.map((l) {
-              runningTotal += l.amount;
-              return row(l.label, _money(l.amount), total: _nf.format(runningTotal.round()));
-            }).toList();
-          }(),
-          row('TOTAL', '', total: _nf.format(d.totalIncome.round()), bold: true, shaded: true),
-
-          pw.SizedBox(height: 4),
-
-          row('EXPENDITURE', '', bold: true, shaded: true),
-          if (d.expenses.isEmpty)
-            row('No expenses recorded', '-')
-          else
-            ...d.expenses.map((l) => row(l.label, _money(l.amount))),
-          row('TOTAL', '', total: _nf.format(d.totalExpenses.round()), bold: true, shaded: true),
-
-          pw.SizedBox(height: 4),
-
-          row(
-            d.balance >= 0 ? 'BALANCE C/D' : 'BALANCE C/D (DEFICIT)',
-            '',
-            total: _nf.format(d.balance.abs().round()),
-            bold: true,
-            shaded: true,
-          ),
-
-          pw.SizedBox(height: 20),
+          // Professional header with logo
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              pw.Text(
-                'Generated ${DateFormat('d MMMM yyyy, HH:mm').format(DateTime.now())}',
-                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text('MBADIFA SACCO',
+                      style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF1E3A8A))),
+                  pw.SizedBox(height: 2),
+                  pw.Text('Mbarara District Farmers Cooperative',
+                      style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
+                  pw.Text('Nyabongo Road, P.O. Box 1592, Mbarara',
+                      style: pw.TextStyle(fontSize: 9, color: PdfColors.grey600)),
+                ],
               ),
-              pw.Text(
-                'Prepared by: __________________',
-                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+              if (logoImg != null)
+                pw.Container(
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: const PdfColor.fromInt(0xFFE5E7EB), width: 2),
+                    borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+                  ),
+                  padding: const pw.EdgeInsets.all(4),
+                  child: pw.Image(logoImg, width: 55, height: 55),
+                ),
+            ],
+          ),
+          pw.SizedBox(height: 16),
+          
+          // Report title section
+          pw.Container(
+            width: double.infinity,
+            padding: const pw.EdgeInsets.symmetric(vertical: 10),
+            decoration: pw.BoxDecoration(
+              border: pw.Border(
+                top: pw.BorderSide(color: const PdfColor.fromInt(0xFF1E3A8A), width: 2),
+                bottom: pw.BorderSide(color: const PdfColor.fromInt(0xFF1E3A8A), width: 2),
+              ),
+            ),
+            child: pw.Center(
+              child: pw.Column(children: [
+                pw.Text('INCOME STATEMENT',
+                    style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF1E3A8A))),
+                pw.SizedBox(height: 2),
+                pw.Text('As at ${d.asAtLabel}',
+                    style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700)),
+                pw.SizedBox(height: 1),
+                pw.Text('All amounts in Uganda Shillings (UGX)',
+                    style: pw.TextStyle(fontSize: 8.5, color: PdfColors.grey600)),
+              ]),
+            ),
+          ),
+          pw.SizedBox(height: 20),
+
+          // Table header row
+          row('Description', 'Amount', total: 'Running Total', bold: true, isHeader: true),
+          
+          // Income items with alternating colors
+          ...() {
+            double runningTotal = 0.0;
+            int index = 0;
+            return d.income.map((l) {
+              runningTotal += l.amount;
+              final isEven = index % 2 == 0;
+              index++;
+              return row(l.label, _money(l.amount), total: _nf.format(runningTotal.round()), isEven: isEven);
+            }).toList();
+          }(),
+          row('TOTAL INCOME', '', total: _nf.format(d.totalIncome.round()), bold: true, shaded: true),
+
+          pw.SizedBox(height: 12),
+
+          // Expenditure section header
+          row('EXPENDITURE', '', bold: true, isHeader: true),
+          if (d.expenses.isEmpty)
+            row('No expenses recorded', '-', isEven: true)
+          else
+            ...() {
+              int index = 0;
+              return d.expenses.map((l) {
+                final isEven = index % 2 == 0;
+                index++;
+                return row(l.label, _money(l.amount), isEven: isEven);
+              }).toList();
+            }(),
+          row('TOTAL EXPENDITURE', '', total: _nf.format(d.totalExpenses.round()), bold: true, shaded: true),
+
+          pw.SizedBox(height: 8),
+
+          // Balance row - highlighted
+          pw.Container(
+            decoration: pw.BoxDecoration(
+              color: d.balance >= 0 ? const PdfColor.fromInt(0xFFDCFCE7) : const PdfColor.fromInt(0xFFFEE2E2),
+              border: pw.Border.all(color: d.balance >= 0 ? const PdfColor.fromInt(0xFF16A34A) : const PdfColor.fromInt(0xFFDC2626), width: 1.5),
+              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+            ),
+            padding: const pw.EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  d.balance >= 0 ? 'NET SURPLUS (BALANCE C/D)' : 'NET DEFICIT (BALANCE C/D)',
+                  style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, 
+                      color: d.balance >= 0 ? const PdfColor.fromInt(0xFF16A34A) : const PdfColor.fromInt(0xFFDC2626)),
+                ),
+                pw.Text(
+                  _nf.format(d.balance.abs().round()),
+                  style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold,
+                      color: d.balance >= 0 ? const PdfColor.fromInt(0xFF16A34A) : const PdfColor.fromInt(0xFFDC2626)),
+                ),
+              ],
+            ),
+          ),
+
+          pw.SizedBox(height: 24),
+
+          // Footer section
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
+            children: [
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text('Prepared by: _______________________',
+                      style: pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                  pw.SizedBox(height: 8),
+                  pw.Text('Signature: _________________________',
+                      style: pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                ],
+              ),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  pw.Text('Generated: ${DateFormat('d MMM yyyy, HH:mm').format(DateTime.now())}',
+                      style: pw.TextStyle(fontSize: 8, color: PdfColors.grey500)),
+                  pw.SizedBox(height: 2),
+                  pw.Text('MBADIFA SACCO Management System',
+                      style: pw.TextStyle(fontSize: 8, color: PdfColors.grey500)),
+                ],
               ),
             ],
           ),
