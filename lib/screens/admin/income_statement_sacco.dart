@@ -339,14 +339,14 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
     int sharesCount = 0;
     for (final doc in sharesSnap.docs) {
       final data = doc.data();
-      final purchaseDateTs = data['purchaseDate'] as Timestamp?;
-      if (purchaseDateTs == null) continue;
+      final timestampTs = data['timestamp'] as Timestamp?;
+      if (timestampTs == null) continue;
       
-      final purchaseDate = purchaseDateTs.toDate();
-      if (purchaseDate.isBefore(startDate) || purchaseDate.isAfter(endDate)) continue;
+      final timestamp = timestampTs.toDate();
+      if (timestamp.isBefore(startDate) || timestamp.isAfter(endDate)) continue;
       
       sharesCount++;
-      final amount = ((data['totalAmount'] ?? 0) as num).toDouble();
+      final amount = ((data['amount'] ?? 0) as num).toDouble();
       income['shares'] = (income['shares'] ?? 0) + amount;
     }
     debugPrint('📊 Filtered to $sharesCount share purchases for $year-$month');
