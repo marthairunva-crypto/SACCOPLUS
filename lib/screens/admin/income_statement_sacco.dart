@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -465,6 +466,9 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
                   flex: 6,
                   child: pw.Container(
                     padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
+                    decoration: const pw.BoxDecoration(
+                      border: pw.Border(right: pw.BorderSide(color: PdfColors.grey600, width: 1)),
+                    ),
                     child: pw.Text(
                       label,
                       style: pw.TextStyle(
@@ -475,11 +479,13 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
                     ),
                   ),
                 ),
-                pw.Container(width: 0.5, color: PdfColors.grey400),
                 pw.Expanded(
                   flex: 2,
                   child: pw.Container(
                     padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
+                    decoration: const pw.BoxDecoration(
+                      border: pw.Border(right: pw.BorderSide(color: PdfColors.grey600, width: 1)),
+                    ),
                     child: pw.Align(
                       alignment: pw.Alignment.centerRight,
                       child: pw.Text(
@@ -493,7 +499,6 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
                     ),
                   ),
                 ),
-                pw.Container(width: 0.5, color: PdfColors.grey400),
                 pw.Expanded(
                   flex: 2,
                   child: pw.Container(
@@ -515,12 +520,25 @@ class _IncomeStatementSACCOState extends State<IncomeStatementSACCO> {
             ),
           );
 
+      // Load logo
+      pw.ImageProvider? logoImg;
+      try {
+        final logoData = await rootBundle.load('assets/images/mbadifa-logo.png');
+        logoImg = pw.MemoryImage(logoData.buffer.asUint8List());
+      } catch (e) {
+        debugPrint('Failed to load logo: $e');
+      }
+
       pdf.addPage(pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(36),
         build: (_) => [
           pw.Center(
             child: pw.Column(children: [
+              if (logoImg != null) ...[
+                pw.Image(logoImg, width: 60, height: 60),
+                pw.SizedBox(height: 8),
+              ],
               pw.Text('MBADIFA SACCO', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(height: 4),
               pw.Text('INCOME STATEMENT AS AT ${d.asAtLabel.toUpperCase()}',
